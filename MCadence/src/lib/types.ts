@@ -38,6 +38,7 @@ export interface RecurrenceSettings {
   timezone: string; // IANA timezone string (e.g., 'America/New_York')
   startDate: string; // ISO date when recurrence started
   nextDue?: string; // ISO timestamp for next due date
+  requiredMinutes?: number; // For TimeItem recurrence: time commitment for future occurrences
 }
 
 export interface BaseItem {
@@ -123,6 +124,7 @@ export interface RecurrenceFormSettings {
   interval: number; // Repeat every N periods (default 1)
   totalOccurrences: number | null; // null = forever
   timezone: string;
+  requiredMinutes?: number; // For TimeItem: time commitment for future occurrences (optional)
 }
 
 export interface ChecklistItemForm {

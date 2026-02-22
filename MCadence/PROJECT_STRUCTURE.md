@@ -512,6 +512,97 @@ export async function POST(request: NextRequest) {
 
 ---
 
+## Recurrence Management
+
+### Overview
+
+MCadence supports recurring items across all three tabs with advanced features:
+- **Interval-based recurrence**: "Every X days/weeks/months" (e.g., every 2 weeks)
+- **Period-tagged system**: Automatically creates new period items when periods pass
+- **Occurrence limits**: Set total occurrences or run forever
+- **Soft-delete series**: Stop entire recurring series while preserving history
+
+### Best Practices
+
+#### Stopping a Recurring Item
+
+To completely stop a recurring series:
+1. Delete any occurrence of the recurring item (swipe or delete button)
+2. In the dialog, select **"Delete all occurrences"**
+3. This soft-deletes all items with the same `baseTitle` and prevents future occurrences
+
+**Important**: Selecting "Delete this occurrence only" will only remove the current period item—new occurrences will still be created.
+
+#### Adjusting Time Commitment (Spend My Time)
+
+**Current Limitation**: There is no direct way to adjust `requiredMinutes` for future occurrences.
+
+**Workaround**:
+- Delete all occurrences and recreate with new time commitment, OR
+- Manually edit each future occurrence via long-press
+
+**Future Enhancement**: Consider adding `requiredMinutes` to `RecurrenceSettings` so editing recurrence settings updates time commitment for future occurrences.
+
+#### Interval-Based Recurrence
+
+The system now properly handles intervals > 1:
+- **Calculation from due date**: [`calculateNextDue()`](src/utils/date.ts:474) uses the current due date, not completion time, preventing schedule drift
+- **Period creation with intervals**: Auto-creation logic ([`state.tsx:447-477`](src/lib/state.tsx:447)) checks if enough periods have elapsed using [`calculatePeriodsBetween()`](src/utils/date.ts:747)
+- **Examples**:
+  - Every 2 weeks: Creates item bi-weekly on the same day
+  - Every 3 months: Creates item quarterly on the 1st
+  - Every 5 days: Creates item every 5 days at midnight
+
+### Technical Details
+
+#### Two Recurrence Systems
+
+**1. Period-Tagged System (Current)**
+- Uses `periodKey` (YYYYMMDD format) to track which period an item belongs to
+- Auto-creates new period items when periods pass
+- Best for date-based recurring items (daily, weekly, monthly)
+- Interval support added via `calculatePeriodsBetween()`
+
+**2. Legacy Auto-Reset System**
+- No `periodKey`, resets on completion
+- Used for backwards compatibility
+- Calls `advanceRecurrence()` when completed
+- Honors interval from settings
+
+#### Key Functions
+
+```typescript
+// Calculate next due date from current due (prevents drift)
+calculateNextDue(currentDue, frequency, tz, interval, weekStartDay)
+
+// Check if enough periods passed for interval > 1
+calculatePeriodsBetween(fromPeriodKey, toPeriodKey, frequency, weekStartDay)
+
+// Get current period key for a frequency
+getCurrentPeriodKey(frequency, date, weekStartDay)
+
+// Advance recurrence (returns null if limit reached)
+advanceRecurrence(recurrence)
+```
+
+#### Recurrence Creation Flow
+
+1. User enables recurrence in add/edit form
+2. [`RecurrenceSelector`](src/components/ui/RecurrenceSelector.tsx) captures: frequency, interval, total occurrences, timezone
+3. Tab component calls `addChecklistItem()` or `addTimeItem()`
+4. State provider:
+   - Calculates `periodKey` for current period
+   - Formats title with period suffix (e.g., "Task-20260222")
+   - Sets `baseTitle` (without suffix) for series tracking
+   - Calculates `nextDue` from period key
+5. Auto-creation logic runs on app load:
+   - Finds items where `isPeriodPassed(periodKey)` is true
+   - Checks interval: skips if not enough periods elapsed
+   - Creates new item for current period
+   - Marks old item as "missed" if not completed
+
+---
+
 ## Key Files for Common Tasks
 
 | Task | Files |

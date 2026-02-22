@@ -8,9 +8,13 @@ interface RecurrenceSelectorProps {
   value: RecurrenceFormSettings | undefined;
   onChange: (value: RecurrenceFormSettings | undefined) => void;
   className?: string;
+  showTimeCommitment?: boolean; // Show time commitment fields (for Spend My Time items)
+  currentTimeMinutes?: number; // Current item's time commitment for reference
+  hasExistingRecurrence?: boolean; // Whether editing existing recurrence
+  onStopFutureOccurrences?: () => void; // Handler to stop all future occurrences
 }
 
-export function RecurrenceSelector({ value, onChange, className = '' }: RecurrenceSelectorProps) {
+export function RecurrenceSelector({ value, onChange, className = '', showTimeCommitment = false, currentTimeMinutes, hasExistingRecurrence = false, onStopFutureOccurrences }: RecurrenceSelectorProps) {
   const [isEnabled, setIsEnabled] = useState(value?.enabled ?? false);
 
   const handleEnableChange = (enabled: boolean) => {
@@ -22,6 +26,7 @@ export function RecurrenceSelector({ value, onChange, className = '' }: Recurren
         interval: value?.interval || 1,
         totalOccurrences: value?.totalOccurrences ?? null,
         timezone: value?.timezone || DEFAULT_TIMEZONE,
+        requiredMinutes: value?.requiredMinutes || currentTimeMinutes,
       });
     } else {
       onChange(undefined);
@@ -49,6 +54,12 @@ export function RecurrenceSelector({ value, onChange, className = '' }: Recurren
   const handleTimezoneChange = (timezone: string) => {
     if (value) {
       onChange({ ...value, timezone });
+    }
+  };
+
+  const handleTimeCommitmentChange = (hours: number, minutes: number) => {
+    if (value) {
+      onChange({ ...value, requiredMinutes: hours * 60 + minutes });
     }
   };
 
@@ -156,6 +167,68 @@ export function RecurrenceSelector({ value, onChange, className = '' }: Recurren
               ))}
             </select>
           </div>
+
+          {/* Time Commitment for Future Occurrences (Spend My Time only) */}
+          {showTimeCommitment && (
+            <div>
+              <label className="block text-sm font-medium text-gray-600 mb-1">
+                Time Commitment for Future Occurrences
+              </label>
+              <p className="text-xs text-gray-500 mb-2">
+                Set the time goal for all future occurrences. Current occurrence: {Math.floor((currentTimeMinutes || 0) / 60)}h {(currentTimeMinutes || 0) % 60}m
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Hours</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="999"
+                    value={Math.floor((value.requiredMinutes || currentTimeMinutes || 0) / 60)}
+                    onChange={(e) => {
+                      const hours = parseInt(e.target.value) || 0;
+                      const minutes = (value.requiredMinutes || currentTimeMinutes || 0) % 60;
+                      handleTimeCommitmentChange(hours, minutes);
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Minutes</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="59"
+                    value={(value.requiredMinutes || currentTimeMinutes || 0) % 60}
+                    onChange={(e) => {
+                      const hours = Math.floor((value.requiredMinutes || currentTimeMinutes || 0) / 60);
+                      const minutes = parseInt(e.target.value) || 0;
+                      handleTimeCommitmentChange(hours, minutes);
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Stop Future Occurrences (only show if editing existing recurrence) */}
+          {hasExistingRecurrence && onStopFutureOccurrences && (
+            <div className="pt-2 border-t border-gray-200">
+              <button
+                type="button"
+                onClick={onStopFutureOccurrences}
+                className="w-full px-4 py-2 text-sm font-medium text-red-600 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-red-500"
+              >
+                🚫 Stop All Future Occurrences
+              </button>
+              <p className="text-xs text-gray-500 mt-1">
+                This will stop this recurring item from creating new occurrences. Existing occurrences will remain.
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>

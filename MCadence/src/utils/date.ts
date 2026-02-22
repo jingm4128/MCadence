@@ -478,42 +478,39 @@ export function calculateNextDue(
   interval: number = 1,
   weekStartDay: WeekStartDay = DEFAULT_WEEK_START_DAY
 ): string {
-  const now = getNowNY();
+  const current = dayjs(currentDue).tz(tz); // Use currentDue instead of now to prevent drift
   const n = Math.max(1, interval); // Ensure at least 1
   
   switch (frequency) {
     case 'daily':
-      // Next N days at midnight EST
-      return now.add(n, 'day').startOf('day').toISOString();
+      // Next N days at midnight EST from current due date
+      return current.add(n, 'day').startOf('day').toISOString();
     case 'weekly':
-      // Next N weeks - week start day at midnight EST
-      const currentDay = now.day();
+      // Next N weeks - week start day at midnight EST from current due date
+      const currentDay = current.day();
       let daysToWeekStart = currentDay - weekStartDay;
       if (daysToWeekStart < 0) {
         daysToWeekStart += 7;
       }
-      const currentWeekStart = now.subtract(daysToWeekStart, 'day').startOf('day');
-      const nextWeekStart = now.isAfter(currentWeekStart) || now.isSame(currentWeekStart)
-        ? currentWeekStart.add(n * 7, 'day')
-        : currentWeekStart.add((n - 1) * 7, 'day');
+      const currentWeekStart = current.subtract(daysToWeekStart, 'day').startOf('day');
+      // Always add N full weeks from the current week start
+      const nextWeekStart = currentWeekStart.add(n * 7, 'day');
       return nextWeekStart.toISOString();
     case 'monthly':
-      // 1st of month after N months at midnight EST
-      return now.add(n, 'month').startOf('month').toISOString();
+      // 1st of month after N months at midnight EST from current due date
+      return current.add(n, 'month').startOf('month').toISOString();
     case 'annually':
-      // January 1st after N years at midnight EST
-      return now.add(n, 'year').startOf('year').toISOString();
+      // January 1st after N years at midnight EST from current due date
+      return current.add(n, 'year').startOf('year').toISOString();
     default:
-      // Default to weekly with interval
-      const defaultDay = now.day();
+      // Default to weekly with interval from current due date
+      const defaultDay = current.day();
       let defaultDaysToWeekStart = defaultDay - weekStartDay;
       if (defaultDaysToWeekStart < 0) {
         defaultDaysToWeekStart += 7;
       }
-      const defaultWeekStart = now.subtract(defaultDaysToWeekStart, 'day').startOf('day');
-      return now.isAfter(defaultWeekStart) || now.isSame(defaultWeekStart)
-        ? defaultWeekStart.add(n * 7, 'day').toISOString()
-        : defaultWeekStart.add((n - 1) * 7, 'day').toISOString();
+      const defaultWeekStart = current.subtract(defaultDaysToWeekStart, 'day').startOf('day');
+      return defaultWeekStart.add(n * 7, 'day').toISOString();
   }
 }
 
@@ -738,4 +735,58 @@ export function getPeriodDueDate(periodKey: string): string {
   // Period key is YYYYMMDD, due at midnight of next day (00:00:00 of periodKey+1)
   const dueDate = dayjs.tz(periodKey, 'YYYYMMDD', TIMEZONE).add(1, 'day').startOf('day');
   return dueDate.toISOString();
+}
+
+/**
+ * Calculate the number of periods elapsed between two period keys.
+ * Used to determine if enough intervals have passed for interval-based recurrence.
+ * 
+ * @param fromPeriodKey The starting period key (YYYYMMDD)
+ * @param toPeriodKey The ending period key (YYYYMMDD)
+ * @param frequency The recurrence frequency
+ * @param weekStartDay The day the week starts on (for weekly calculations)
+ * @returns Number of periods elapsed
+ */
+export function calculatePeriodsBetween(
+  fromPeriodKey: string,
+  toPeriodKey: string,
+  frequency: Frequency,
+  weekStartDay: WeekStartDay = DEFAULT_WEEK_START_DAY
+): number {
+  const fromDate = dayjs.tz(fromPeriodKey, 'YYYYMMDD', TIMEZONE);
+  const toDate = dayjs.tz(toPeriodKey, 'YYYYMMDD', TIMEZONE);
+  
+  if (!fromDate.isValid() || !toDate.isValid()) {
+    return 0;
+  }
+  
+  switch (frequency) {
+    case 'daily':
+      // Count calendar days between the two dates
+      return toDate.diff(fromDate, 'day');
+    
+    case 'weekly':
+      // Count complete weeks between the two week-end dates
+      // Since period keys represent the last day of the period, we need to find
+      // which week each belongs to and count weeks between them
+      const fromWeekStart = fromDate.subtract(fromDate.day() - weekStartDay < 0 ? fromDate.day() - weekStartDay + 7 : fromDate.day() - weekStartDay, 'day').startOf('day');
+      const toWeekStart = toDate.subtract(toDate.day() - weekStartDay < 0 ? toDate.day() - weekStartDay + 7 : toDate.day() - weekStartDay, 'day').startOf('day');
+      return toWeekStart.diff(fromWeekStart, 'week');
+    
+    case 'monthly':
+      // Count months between period keys
+      // Use year/month comparison since period keys are month-end dates
+      const fromMonth = fromDate.startOf('month');
+      const toMonth = toDate.startOf('month');
+      return toMonth.diff(fromMonth, 'month');
+    
+    case 'annually':
+      // Count years between period keys
+      const fromYear = fromDate.startOf('year');
+      const toYear = toDate.startOf('year');
+      return toYear.diff(fromYear, 'year');
+    
+    default:
+      return 0;
+  }
 }

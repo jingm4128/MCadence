@@ -47,6 +47,7 @@ export function SpendMyTimeTab() {
   const [elapsedMinutes, setElapsedMinutes] = useState(0); // Real-time elapsed minutes for active timer
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [confirmStopFuture, setConfirmStopFuture] = useState<{ projectId: string; title: string } | null>(null);
   const [formData, setFormData] = useState<TimeItemForm>({
     title: '',
     categoryId: DEFAULT_CATEGORY_ID,
@@ -78,6 +79,8 @@ export function SpendMyTimeTab() {
     unarchiveItem,
     deleteItem,
     deleteRecurringSeries,
+    stopFutureOccurrences,
+    updateFutureTimeCommitment,
     getActiveTimerItem,
     updateItem,
     archiveAllCompletedInTab,
@@ -249,6 +252,7 @@ export function SpendMyTimeTab() {
         interval: existingRecurrence.interval || 1,
         totalOccurrences: existingRecurrence.totalOccurrences,
         timezone: existingRecurrence.timezone,
+        requiredMinutes: existingRecurrence.requiredMinutes || project.requiredMinutes,
       } : undefined,
       hasExistingRecurrence: !!existingRecurrence,
     });
@@ -292,6 +296,7 @@ export function SpendMyTimeTab() {
           timezone: recurrence.timezone || DEFAULT_TIMEZONE,
           startDate: existingRecurrence?.startDate || new Date().toISOString(),
           nextDue: nextDue,
+          requiredMinutes: recurrence.requiredMinutes,
         };
         
         if (isConvertingToRecurring) {
@@ -311,8 +316,13 @@ export function SpendMyTimeTab() {
             dueDate: undefined, // Clear explicit due date when using recurrence
           });
         } else {
-          // Just updating existing recurrence settings
-          updateItem(projectId, { recurrence: newRecurrence });
+          // Updating existing recurrence settings
+          // If requiredMinutes changed, update all future occurrences
+          if (recurrence.requiredMinutes && recurrence.requiredMinutes !== project.requiredMinutes) {
+            updateFutureTimeCommitment(projectId, recurrence.requiredMinutes);
+          } else {
+            updateItem(projectId, { recurrence: newRecurrence });
+          }
         }
       }
       
@@ -335,6 +345,32 @@ export function SpendMyTimeTab() {
       setEditNotesState(null);
     }
   };
+
+  // Stop future occurrences from recurrence editor
+  const handleStopFutureFromEditor = () => {
+    if (editRecurrenceState) {
+      const allProjectsList = getItemsByTab('spendMyTime', true);
+      const project = allProjectsList.find(p => p.id === editRecurrenceState.projectId);
+      if (project && project.recurrence && project.baseTitle) {
+        setConfirmStopFuture({
+          projectId: project.id,
+          title: project.baseTitle
+        });
+      }
+    }
+  };
+
+  const confirmStopFutureOccurrences = () => {
+    if (confirmStopFuture) {
+      const count = stopFutureOccurrences(confirmStopFuture.projectId);
+      setToastMessage(`Stopped ${count} future occurrence(s) of "${confirmStopFuture.title}"`);
+      setTimeout(() => setToastMessage(null), 3000);
+      setConfirmStopFuture(null);
+      setEditRecurrenceState(null); // Close the recurrence editor
+    }
+  };
+
+
 
   const handleProjectClick = (projectId: string) => {
     const project = items.find(p => p.id === projectId);
@@ -959,6 +995,14 @@ export function SpendMyTimeTab() {
                 ...editRecurrenceState,
                 recurrence
               })}
+              showTimeCommitment={true}
+              currentTimeMinutes={(() => {
+                const allProjectsList = getItemsByTab('spendMyTime', true);
+                const project = allProjectsList.find(p => p.id === editRecurrenceState.projectId);
+                return project && isTimeProject(project) ? project.requiredMinutes : undefined;
+              })()}
+              hasExistingRecurrence={editRecurrenceState.hasExistingRecurrence}
+              onStopFutureOccurrences={handleStopFutureFromEditor}
             />
             <div className="flex justify-end gap-3 pt-4">
               <Button
@@ -982,6 +1026,16 @@ export function SpendMyTimeTab() {
         onSave={confirmEditNotes}
         notes={editNotesState?.notes || ''}
         itemTitle={editNotesState?.itemTitle}
+      />
+
+      {/* Confirm Stop Future Occurrences Dialog */}
+      <ConfirmDialog
+        isOpen={!!confirmStopFuture}
+        onClose={() => setConfirmStopFuture(null)}
+        onConfirm={confirmStopFutureOccurrences}
+        title="Stop Future Occurrences"
+        message={`This will stop all future occurrences of "${confirmStopFuture?.title || ''}". This action cannot be undone. Continue?`}
+        confirmText="Stop Future Occurrences"
       />
 
       {/* Toast Message */}
