@@ -60,6 +60,7 @@ export function DayToDayTab() {
   const [editNotesState, setEditNotesState] = useState<EditNotesState | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [confirmStopFuture, setConfirmStopFuture] = useState<{ itemId: string; title: string } | null>(null);
   const [formData, setFormData] = useState<ChecklistItemForm>({
     title: '',
     categoryId: DEFAULT_CATEGORY_ID,
@@ -67,7 +68,7 @@ export function DayToDayTab() {
     recurrence: undefined,
   });
 
-  const { getItemsByTab, addChecklistItem, toggleChecklistItem, archiveItem, unarchiveItem, deleteItem, deleteRecurringSeries, archiveAllCompletedInTab, updateItem, state } = useAppState();
+  const { getItemsByTab, addChecklistItem, toggleChecklistItem, archiveItem, unarchiveItem, deleteItem, deleteRecurringSeries, stopFutureOccurrences, archiveAllCompletedInTab, updateItem, state } = useAppState();
 
   // Get parent categories for filter dropdown - ensure we use getCategories() which loads from storage
   const categories = (state?.categories && state.categories.length > 0) ? state.categories : getCategories();
@@ -218,6 +219,30 @@ export function DayToDayTab() {
         dueDate: editItemState.dueDate || undefined
       });
       setEditItemState(null);
+    }
+  };
+
+  // Stop future occurrences from recurrence editor
+  const handleStopFutureFromEditor = () => {
+    if (editRecurrenceState) {
+      const allItemsList = getItemsByTab('dayToDay', true);
+      const item = allItemsList.find(i => i.id === editRecurrenceState.itemId);
+      if (item && item.recurrence && item.baseTitle) {
+        setConfirmStopFuture({
+          itemId: item.id,
+          title: item.baseTitle
+        });
+      }
+    }
+  };
+
+  const confirmStopFutureOccurrences = () => {
+    if (confirmStopFuture) {
+      const count = stopFutureOccurrences(confirmStopFuture.itemId);
+      setToast({ message: `Stopped ${count} future occurrence(s) of "${confirmStopFuture.title}"`, type: 'success' });
+      setTimeout(() => setToast(null), 3000);
+      setConfirmStopFuture(null);
+      setEditRecurrenceState(null); // Close the recurrence editor
     }
   };
 
@@ -631,6 +656,8 @@ export function DayToDayTab() {
                 ...editRecurrenceState,
                 recurrence
               })}
+              hasExistingRecurrence={editRecurrenceState.hasExistingRecurrence}
+              onStopFutureOccurrences={handleStopFutureFromEditor}
             />
             <div className="flex justify-end gap-3 pt-4">
               <Button
@@ -753,6 +780,16 @@ export function DayToDayTab() {
         onSave={confirmEditNotes}
         notes={editNotesState?.notes || ''}
         itemTitle={editNotesState?.itemTitle}
+      />
+
+      {/* Confirm Stop Future Occurrences Dialog */}
+      <ConfirmDialog
+        isOpen={!!confirmStopFuture}
+        onClose={() => setConfirmStopFuture(null)}
+        onConfirm={confirmStopFutureOccurrences}
+        title="Stop Future Occurrences"
+        message={`This will stop all future occurrences of "${confirmStopFuture?.title || ''}". This action cannot be undone. Continue?`}
+        confirmText="Stop Future Occurrences"
       />
 
       {/* Toast Notification */}

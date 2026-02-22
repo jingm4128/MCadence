@@ -47,7 +47,6 @@ export function SpendMyTimeTab() {
   const [elapsedMinutes, setElapsedMinutes] = useState(0); // Real-time elapsed minutes for active timer
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [editFutureTimeState, setEditFutureTimeState] = useState<{ projectId: string; hours: number; minutes: number; title: string } | null>(null);
   const [confirmStopFuture, setConfirmStopFuture] = useState<{ projectId: string; title: string } | null>(null);
   const [formData, setFormData] = useState<TimeItemForm>({
     title: '',
@@ -253,6 +252,7 @@ export function SpendMyTimeTab() {
         interval: existingRecurrence.interval || 1,
         totalOccurrences: existingRecurrence.totalOccurrences,
         timezone: existingRecurrence.timezone,
+        requiredMinutes: existingRecurrence.requiredMinutes || project.requiredMinutes,
       } : undefined,
       hasExistingRecurrence: !!existingRecurrence,
     });
@@ -296,6 +296,7 @@ export function SpendMyTimeTab() {
           timezone: recurrence.timezone || DEFAULT_TIMEZONE,
           startDate: existingRecurrence?.startDate || new Date().toISOString(),
           nextDue: nextDue,
+          requiredMinutes: recurrence.requiredMinutes,
         };
         
         if (isConvertingToRecurring) {
@@ -315,8 +316,13 @@ export function SpendMyTimeTab() {
             dueDate: undefined, // Clear explicit due date when using recurrence
           });
         } else {
-          // Just updating existing recurrence settings
-          updateItem(projectId, { recurrence: newRecurrence });
+          // Updating existing recurrence settings
+          // If requiredMinutes changed, update all future occurrences
+          if (recurrence.requiredMinutes && recurrence.requiredMinutes !== project.requiredMinutes) {
+            updateFutureTimeCommitment(projectId, recurrence.requiredMinutes);
+          } else {
+            updateItem(projectId, { recurrence: newRecurrence });
+          }
         }
       }
       
@@ -340,13 +346,17 @@ export function SpendMyTimeTab() {
     }
   };
 
-  // Stop future occurrences handler
-  const handleStopFutureOccurrences = (project: TimeItem) => {
-    if (project.recurrence && project.baseTitle) {
-      setConfirmStopFuture({
-        projectId: project.id,
-        title: project.baseTitle
-      });
+  // Stop future occurrences from recurrence editor
+  const handleStopFutureFromEditor = () => {
+    if (editRecurrenceState) {
+      const allProjectsList = getItemsByTab('spendMyTime', true);
+      const project = allProjectsList.find(p => p.id === editRecurrenceState.projectId);
+      if (project && project.recurrence && project.baseTitle) {
+        setConfirmStopFuture({
+          projectId: project.id,
+          title: project.baseTitle
+        });
+      }
     }
   };
 
@@ -356,32 +366,11 @@ export function SpendMyTimeTab() {
       setToastMessage(`Stopped ${count} future occurrence(s) of "${confirmStopFuture.title}"`);
       setTimeout(() => setToastMessage(null), 3000);
       setConfirmStopFuture(null);
+      setEditRecurrenceState(null); // Close the recurrence editor
     }
   };
 
-  // Edit future time commitment handler
-  const handleEditFutureTime = (project: TimeItem) => {
-    if (project.recurrence && project.baseTitle) {
-      const hours = Math.floor(project.requiredMinutes / 60);
-      const minutes = project.requiredMinutes % 60;
-      setEditFutureTimeState({
-        projectId: project.id,
-        hours,
-        minutes,
-        title: project.baseTitle
-      });
-    }
-  };
 
-  const confirmEditFutureTime = () => {
-    if (editFutureTimeState) {
-      const requiredMinutes = editFutureTimeState.hours * 60 + editFutureTimeState.minutes;
-      const count = updateFutureTimeCommitment(editFutureTimeState.projectId, requiredMinutes);
-      setToastMessage(`Updated time commitment for ${count} future occurrence(s) of "${editFutureTimeState.title}"`);
-      setTimeout(() => setToastMessage(null), 3000);
-      setEditFutureTimeState(null);
-    }
-  };
 
   const handleProjectClick = (projectId: string) => {
     const project = items.find(p => p.id === projectId);
@@ -683,36 +672,6 @@ export function SpendMyTimeTab() {
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                           </svg>
                         </button>
-                        {/* Stop Future Occurrences Button - only show for recurring items */}
-                        {project.recurrence && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleStopFutureOccurrences(project);
-                            }}
-                            className="text-gray-400 hover:text-red-600 p-0.5"
-                            title="Stop All Future Occurrences"
-                          >
-                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                            </svg>
-                          </button>
-                        )}
-                        {/* Edit Future Time Commitment Button - only show for recurring items */}
-                        {project.recurrence && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEditFutureTime(project);
-                            }}
-                            className="text-gray-400 hover:text-blue-600 p-0.5"
-                            title="Edit Time Commitment for Future Occurrences"
-                          >
-                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                          </button>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -1036,6 +995,14 @@ export function SpendMyTimeTab() {
                 ...editRecurrenceState,
                 recurrence
               })}
+              showTimeCommitment={true}
+              currentTimeMinutes={(() => {
+                const allProjectsList = getItemsByTab('spendMyTime', true);
+                const project = allProjectsList.find(p => p.id === editRecurrenceState.projectId);
+                return project && isTimeProject(project) ? project.requiredMinutes : undefined;
+              })()}
+              hasExistingRecurrence={editRecurrenceState.hasExistingRecurrence}
+              onStopFutureOccurrences={handleStopFutureFromEditor}
             />
             <div className="flex justify-end gap-3 pt-4">
               <Button
@@ -1070,71 +1037,6 @@ export function SpendMyTimeTab() {
         message={`This will stop all future occurrences of "${confirmStopFuture?.title || ''}". This action cannot be undone. Continue?`}
         confirmText="Stop Future Occurrences"
       />
-
-      {/* Edit Future Time Commitment Modal */}
-      <Modal
-        isOpen={!!editFutureTimeState}
-        onClose={() => setEditFutureTimeState(null)}
-        title="Edit Future Time Commitment"
-      >
-        {editFutureTimeState && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-600">
-              Update the time commitment for all future occurrences of "{editFutureTimeState.title}".
-            </p>
-            <p className="text-xs text-gray-500">
-              This will update the current occurrence and all future occurrences that haven't been created yet.
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Hours
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="999"
-                  value={editFutureTimeState.hours}
-                  onChange={(e) => setEditFutureTimeState({
-                    ...editFutureTimeState,
-                    hours: parseInt(e.target.value) || 0
-                  })}
-                  onFocus={(e) => e.target.select()}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Minutes
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="59"
-                  value={editFutureTimeState.minutes}
-                  onChange={(e) => setEditFutureTimeState({
-                    ...editFutureTimeState,
-                    minutes: parseInt(e.target.value) || 0
-                  })}
-                  onFocus={(e) => e.target.select()}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-3 pt-4">
-              <Button
-                variant="secondary"
-                onClick={() => setEditFutureTimeState(null)}
-              >
-                Cancel
-              </Button>
-              <Button onClick={confirmEditFutureTime}>
-                Update Future Occurrences
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
 
       {/* Toast Message */}
       {toastMessage && (

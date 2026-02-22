@@ -124,6 +124,7 @@ export interface RecurrenceFormSettings {
   interval: number; // Repeat every N periods (default 1)
   totalOccurrences: number | null; // null = forever
   timezone: string;
+  requiredMinutes?: number; // For TimeItem: time commitment for future occurrences (optional)
 }
 
 export interface ChecklistItemForm {
