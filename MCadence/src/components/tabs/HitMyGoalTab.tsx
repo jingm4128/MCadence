@@ -81,7 +81,7 @@ export function HitMyGoalTab() {
     return date.toISOString().split('T')[0];
   };
 
-  const { getItemsByTab, addChecklistItem, toggleChecklistItem, archiveItem, unarchiveItem, deleteItem, deleteRecurringSeries, updateItem, archiveAllCompletedInTab, state } = useAppState();
+  const { getItemsByTab, addChecklistItem, toggleChecklistItem, archiveItem, unarchiveItem, deleteItem, deleteRecurringSeries, stopFutureOccurrences, updateItem, archiveAllCompletedInTab, state } = useAppState();
 
   // Get parent categories for filter dropdown - ensure we use getCategories() which loads from storage
   const categories = (state?.categories && state.categories.length > 0) ? state.categories : getCategories();

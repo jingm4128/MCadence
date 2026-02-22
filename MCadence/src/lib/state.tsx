@@ -17,7 +17,8 @@ import {
   getNextPeriodKey,
   formatTitleWithPeriod,
   getPeriodDueDate,
-  isPeriodPassed
+  isPeriodPassed,
+  calculatePeriodsBetween
 } from '@/utils/date';
 
 // Helper to get week start day from settings (defaults to Monday)
@@ -449,6 +450,31 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         continue;
       }
       
+      // Check interval: For interval > 1, verify enough periods have passed
+      const interval = recurrence.interval || 1;
+      if (interval > 1) {
+        // Find the most recent item for this recurrence (by periodKey)
+        const mostRecentItem = state.items
+          .filter(i => i.baseTitle === baseTitle && i.periodKey && !i.isDeleted)
+          .sort((a, b) => (b.periodKey || '').localeCompare(a.periodKey || ''))
+          [0];
+        
+        if (mostRecentItem && mostRecentItem.periodKey) {
+          const periodsElapsed = calculatePeriodsBetween(
+            mostRecentItem.periodKey,
+            currentPeriodKey,
+            recurrence.frequency,
+            getWeekStartDaySetting()
+          );
+          
+          if (periodsElapsed < interval) {
+            // Not enough periods have passed yet, skip creation
+            processedRecurrences.add(trackingKey);
+            continue;
+          }
+        }
+      }
+      
       // Mark as processed before creating new item to prevent duplicates
       processedRecurrences.add(trackingKey);
       
@@ -501,6 +527,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         const weekStart = getWeekStart(getNowInTimezone(), weekStartDaySetting);
         const weekEnd = getWeekEnd(getNowInTimezone(), weekStartDaySetting);
         
+        // Use requiredMinutes from recurrence settings if available, otherwise use from item
+        const requiredMinutes = recurrence.requiredMinutes ?? timeItem.requiredMinutes;
+        
         const newTimeItem: TimeItem = {
           id: generateId(),
           tab: 'spendMyTime',
@@ -511,7 +540,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           sortKey: Date.now(),
           status: ITEM_STATUS.ACTIVE,
           isArchived: false,
-          requiredMinutes: timeItem.requiredMinutes,
+          requiredMinutes,
           completedMinutes: 0,
           currentSessionStart: null,
           periodStart: toISOStringLocal(weekStart),
@@ -754,6 +783,93 @@ export function useAppState() {
       });
       
       return seriesItems.length;
+    }
+    return 0;
+  };
+
+  // Stop future occurrences of a recurring item (delete items from current period onward)
+  const stopFutureOccurrences = (id: string) => {
+    const item = state.items.find(i => i.id === id);
+    if (item && item.baseTitle && item.periodKey) {
+      const currentPeriodKey = item.periodKey;
+      
+      // Find all future items (same baseTitle, periodKey >= current)
+      const futureItems = state.items.filter(i =>
+        i.baseTitle === item.baseTitle &&
+        i.tab === item.tab &&
+        i.periodKey &&
+        i.periodKey >= currentPeriodKey &&
+        !i.isDeleted
+      );
+      
+      // Log deletion for each future item
+      futureItems.forEach(futureItem => {
+        logAction({
+          itemId: futureItem.id,
+          tab: futureItem.tab,
+          type: 'delete',
+          payload: { reason: 'future_occurrences_stopped', baseTitle: item.baseTitle },
+        });
+      });
+      
+      // Soft delete all future items
+      dispatch({
+        type: 'DELETE_RECURRING_SERIES',
+        payload: { baseTitle: item.baseTitle, tab: item.tab }
+      });
+      
+      return futureItems.length;
+    }
+    return 0;
+  };
+
+  // Update time commitment for all future occurrences of a recurring Spend My Time item
+  const updateFutureTimeCommitment = (id: string, requiredMinutes: number) => {
+    const item = state.items.find(i => i.id === id);
+    if (item && item.baseTitle && item.periodKey && 'requiredMinutes' in item) {
+      const currentPeriodKey = item.periodKey;
+      
+      // Find all future items (same baseTitle, periodKey >= current)
+      const futureItems = state.items.filter(i =>
+        i.baseTitle === item.baseTitle &&
+        i.tab === item.tab &&
+        i.periodKey &&
+        i.periodKey >= currentPeriodKey &&
+        !i.isDeleted &&
+        'requiredMinutes' in i
+      );
+      
+      // Update requiredMinutes for each future item
+      const updates = futureItems.map(futureItem => ({
+        id: futureItem.id,
+        updates: { requiredMinutes } as Partial<Item>
+      }));
+      
+      if (updates.length > 0) {
+        dispatch({ type: 'UPDATE_ITEMS', payload: updates });
+        
+        // Log the update
+        futureItems.forEach(futureItem => {
+          logAction({
+            itemId: futureItem.id,
+            tab: futureItem.tab,
+            type: 'update',
+            payload: { requiredMinutes, reason: 'future_time_commitment_updated' },
+          });
+        });
+      }
+      
+      // Also update the recurrence settings to apply to newly created items
+      if (item.recurrence) {
+        updateItem(id, {
+          recurrence: {
+            ...item.recurrence,
+            requiredMinutes,
+          }
+        });
+      }
+      
+      return futureItems.length;
     }
     return 0;
   };
@@ -1002,6 +1118,8 @@ export function useAppState() {
     updateItem,
     deleteItem,
     deleteRecurringSeries,
+    stopFutureOccurrences,
+    updateFutureTimeCommitment,
     archiveItem,
     unarchiveItem,
     toggleChecklistItem,
