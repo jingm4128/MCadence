@@ -39,9 +39,10 @@ When you click the recurrence icon (🔄) on any recurring item, the modal now i
 **Location in UI**: Red button at bottom of recurrence editor modal
 
 **What it does**:
-- Stops the recurring item from creating new occurrences
-- Deletes all future occurrences (from current period onward)
-- Keeps past occurrences for historical reference
+- Removes recurrence from the **current** item (converts it to regular non-recurring item)
+- Deletes **only future** occurrences (periodKey > current period)
+- **Preserves ALL past occurrences** (periodKey < current period) for historical reference
+- **Preserves the current occurrence** (you keep working on it as a regular item)
 
 **How to use**:
 1. Click recurrence icon (🔄) on any recurring item
@@ -198,10 +199,12 @@ When you click the recurrence icon (🔄) on any recurring item, the modal now i
    - `RecurrenceSelector` calls `onStopFutureOccurrences()`
    - Tab component shows confirmation dialog
 
-2. **On Confirm**:
+2. **On Confirm** ([`state.tsx:791`](src/lib/state.tsx:791)):
    - Calls `stopFutureOccurrences(itemId)` 
-   - Finds all items with same `baseTitle` and `periodKey >= current`
-   - Soft-deletes them (`isDeleted: true`)
+   - Finds all items with same `baseTitle` and `periodKey > current` (ONLY future, not current)
+   - Soft-deletes those future items using `UPDATE_ITEMS` (`isDeleted: true`)
+   - Removes `recurrence` from current item (converts to regular item)
+   - **Important**: Preserves current item and all past items
 
 3. **Auto-Creation Logic**:
    - Excludes deleted items: `!item.isDeleted`

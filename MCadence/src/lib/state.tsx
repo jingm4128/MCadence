@@ -787,20 +787,23 @@ export function useAppState() {
     return 0;
   };
 
-  // Stop future occurrences of a recurring item (delete items from current period onward)
+  // Stop future occurrences of a recurring item
+  // Removes recurrence from current item and deletes any future items
   const stopFutureOccurrences = (id: string) => {
     const item = state.items.find(i => i.id === id);
-    if (item && item.baseTitle && item.periodKey) {
+    if (item && item.baseTitle && item.periodKey && item.recurrence) {
       const currentPeriodKey = item.periodKey;
       
-      // Find all future items (same baseTitle, periodKey >= current)
+      // Find all future items only (periodKey > current, excluding current item)
       const futureItems = state.items.filter(i =>
         i.baseTitle === item.baseTitle &&
         i.tab === item.tab &&
         i.periodKey &&
-        i.periodKey >= currentPeriodKey &&
+        i.periodKey > currentPeriodKey && // Only FUTURE items (not current)
         !i.isDeleted
       );
+      
+      let totalAffected = futureItems.length;
       
       // Log deletion for each future item
       futureItems.forEach(futureItem => {
@@ -812,13 +815,28 @@ export function useAppState() {
         });
       });
       
-      // Soft delete all future items
-      dispatch({
-        type: 'DELETE_RECURRING_SERIES',
-        payload: { baseTitle: item.baseTitle, tab: item.tab }
-      });
+      // Soft delete only the future items
+      const updates = futureItems.map(futureItem => ({
+        id: futureItem.id,
+        updates: { isDeleted: true, deletedAt: toISOStringLocal() } as Partial<Item>
+      }));
       
-      return futureItems.length;
+      if (updates.length > 0) {
+        dispatch({ type: 'UPDATE_ITEMS', payload: updates });
+      }
+      
+      // Remove recurrence from the current item to stop new occurrences from being created
+      // This converts it to a non-recurring item
+      updateItem(id, { recurrence: undefined });
+      logAction({
+        itemId: id,
+        tab: item.tab,
+        type: 'update',
+        payload: { reason: 'recurrence_stopped', removedRecurrence: true },
+      });
+      totalAffected++; // Count the current item as affected
+      
+      return totalAffected;
     }
     return 0;
   };
